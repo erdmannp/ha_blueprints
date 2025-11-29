@@ -1,0 +1,87 @@
+blueprint:
+  name: Paulmann 500.67 Zigbee Remote (ZHA)
+  description: >
+    Vollständige Unterstützung der Paulmann 500.67 RGB Fernbedienung via ZHA Events
+  domain: automation
+
+  input:
+    remote:
+      name: Fernbedienung
+      selector:
+        device:
+          integration: zha
+
+    light_target:
+      name: Licht / Gruppe
+      selector:
+        target:
+          entity:
+            domain: light
+
+trigger:
+  - platform: event
+    event_type: zha_event
+
+condition:
+  - condition: template
+    value_template: >
+      {{ trigger.event.data.device_id ==
+         device_id(input.remote) }}
+
+action:
+  - choose:
+
+      # ON
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.event.data.command == 'on' }}"
+        sequence:
+          - service: light.turn_on
+            target: !input light_target
+
+      # OFF
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.event.data.command == 'off' }}"
+        sequence:
+          - service: light.turn_off
+            target: !input light_target
+
+      # Warmweiß
+      - conditions:
+          - condition: template
+            value_template: >
+              {{ trigger.event.data.command == 'move_to_color_temp'
+                 and trigger.event.data.params.color_temp_mireds > 300 }}
+        sequence:
+          - service: light.turn_on
+            target: !input light_target
+            data:
+              color_temp: "{{ trigger.event.data.params.color_temp_mireds }}"
+
+      # Kaltweiß
+      - conditions:
+          - condition: template
+            value_template: >
+              {{ trigger.event.data.command == 'move_to_color_temp'
+                 and trigger.event.data.params.color_temp_mireds < 250 }}
+        sequence:
+          - service: light.turn_on
+            target: !input light_target
+            data:
+              color_temp: "{{ trigger.event.data.params.color_temp_mireds }}"
+
+      # Dim Up / Down (Hold)
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.event.data.command == 'move' }}"
+        sequence:
+          - repeat:
+              until: "{{ repeat.index > 20 }}"
+              sequence:
+                - service: light.turn_on
+                  target: !input light_target
+                  data:
+                    brightness_step: >
+                      {% if trigger.event.data.params.move_mode == 0 %} 8 {% else %} -8 {% endif %}
+                - delay: 0.1
